@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>График Roblox 2006–2026</title>
+<meta name="claude:search" content="Быстрый ломаный график, который сам меняется: рост зелёный, падение красное, с цифрами. Точки можно двигать пальцем, скорость настраивается.">
+<style>
+:root{box-sizing:border-box;--bg:#fff;--ink:#22303c;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f171e;--ink:#e6eef4}}
+*{box-sizing:inherit}
+body{margin:auto;max-width:720px;padding:14px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+canvas{width:100%;height:380px;touch-action:none;display:block}
+table{width:100%;text-align:center;border-collapse:collapse}td,th{padding:5px;border-bottom:1px solid #8884}
+#now{font-size:18px;min-height:3em;font-weight:700;text-align:center}
+label{display:flex;gap:8px;align-items:center;margin:12px 0}
+input{flex:1}
+select,button{width:100%;font:inherit;color:inherit;background:none;border:1.5px solid;border-radius:10px;padding:10px}
+:root,html{--bg:#000!important;--ink:#4da3ff!important;color-scheme:dark;background:#000}
+body{background:#000}
+select,button{background:#000;border-color:#1e78ff}
+#pa{background:#1e63d6;color:#fff}
+input[type=range]{accent-color:#1e78ff}
+</style>
+</head>
+<body>
+<div id="now"></div>
+<canvas id="cv" aria-label="График по месяцам: ведите пальцем, чтобы изменить линию"></canvas>
+<label>Скорость<input id="sp" type="range" min="0.2" max="24" step="0.2" value="2"></label>
+<p><select id="yr" aria-label="Выбор года"><option value="-1">Все годы</option></select></p>
+<button id="pa">Пуск</button>
+<p><button id="all">Итоги</button></p>
+<p><button id="now2">Показать сегодняшний день</button></p>
+<p><button id="reset">Сбросить</button></p>
+<div id="res" hidden></div>
+<p><small>* Руководство и гражданская война (с 8 марта 2013 по 26 июня 2019), а также прайм Роблокса (с 12 февраля 2021 по 24 февраля 2022) — выдуманная история автора графика. График акций и все его цифры тоже выдуманы.</small></p>
+<script>
+const cv=document.getElementById('cv'),g=cv.getContext('2d'),$=id=>document.getElementById(id);
+const UP='#1fa84f',DOWN='#e02b2b',START=8,M=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const clamp=v=>Math.max(0,Math.min(210,v)),R=Math.round;
+function getLiveEndYM(){
+ const now=new Date();
+ return{y:Math.max(2006,now.getFullYear()),mo:now.getMonth(),day:now.getDate()};
+}
+let liveEnd=getLiveEndYM(),N=Math.max(1,(liveEnd.y-2006)*12+liveEnd.mo+1-START);
+const ym=i=>({y:2006+Math.floor((START+i)/12),mo:(START+i)%12});
+// Starts 1 Sep 2006 (idx 0 = Sep 2006, 4 = Jan 2007, 16 = Jan 2008, 28 = Jan 2009, 78 = Mar 2013, 116 = May 2016, 153 = Jun 2019, 173 = Feb 2021, 186 = Feb 2022, 223 = Apr 2025, 243 = Dec 2026)
+const K=[[0,2],[3,4],[16,6],[28,10],[78,45],[116,35],[153,55],[173,115],[180,198],[186,184],[223,190],[243,170]];
+function baseValueAt(i){
+ const j=Math.max(1,K.findIndex(p=>p[0]>=i)),[x0,y0]=K[j-1],[x1,y1]=K[j];
+ const span=Math.max(1,x1-x0);
+ return clamp(y0+(y1-y0)*(i-x0)/span+(i>1?0.6*Math.sin(i/2.5):0));
+}
+let a=Array.from({length:N},(_,i)=>baseValueAt(i));
+let orig=[...a];
+let prog=N-1,run=false,started=false,finger=null,prev=0,shown=[0,N-1],old=null,mix=1;
+const col=c=>c>=0?UP:DOWN,when=i=>{const t=ym(i);return M[t.mo]+' '+t.y};
+function syncYears(){
+ const sel=$('yr'),cur=+$('yr').value;
+ sel.innerHTML='<option value="-1">Все годы</option>';
+ for(let y=2006;y<=liveEnd.y;y++)sel.add(new Option('График за '+y+' год',y-2006));
+ if(cur>=0&&cur<=liveEnd.y-2006)sel.value=String(cur);
+ else sel.value='-1';
+}
+function syncLiveDays(forceReset){
+ const next=getLiveEndYM();
+ const nextN=Math.max(1,(next.y-2006)*12+next.mo+1-START);
+ const changed=next.y!==liveEnd.y||next.mo!==liveEnd.mo||next.day!==liveEnd.day||nextN!==N;
+ if(!changed&&!forceReset)return;
+ const prevN=N;
+ liveEnd=next;
+ if(nextN!==prevN){
+  const prevA=a,prevOrig=orig;
+  N=nextN;
+  a=Array.from({length:N},(_,i)=>i<prevN?prevA[i]:baseValueAt(i));
+  orig=Array.from({length:N},(_,i)=>i<prevN?prevOrig[i]:baseValueAt(i));
+  syncYears();
+  if(+$('yr').value<0){shown=[0,N-1];if(!run)prog=N-1}
+  else{const[lo,hi]=range();shown=[lo,hi];if(!run)prog=Math.min(prog,hi)}
+ }
+ if(!run&&+$('yr').value<0&&prog>=prevN-1)prog=N-1;
+}
+function results(){
+ let max=0,min=0;a.forEach((v,i)=>{if(v>a[max])max=i;if(v<a[min])min=i});
+ const yearsCount=liveEnd.y-2006+1;
+ let h='<h2>Результаты (с 1 сентября 2006)</h2><p>Было '+R(a[0])+', стало '+R(a[N-1])+'</p><p>Максимум '+R(a[max])+' ('+when(max)+')</p><p>Минимум '+R(a[min])+' ('+when(min)+')</p><table><tr><th>Год</th><th>Декабрь</th><th>За год</th></tr>';
+ for(let y=0;y<yearsCount;y++){const endIdx=Math.min(N-1,y*12+11-START),prevIdx=y?Math.max(0,(y-1)*12+11-START):0,e=R(a[endIdx]),c=e-R(a[prevIdx]);h+='<tr><td>'+(2006+y)+'</td><td>'+e+'</td><td style="color:'+col(c)+'">'+(c>0?'+':'')+c+'</td></tr>'}
+ $('res').innerHTML=h+'</table>';$('res').hidden=false}
+function frame(t){const dt=Math.min(t-prev,100);prev=t;
+ if(run){prog+=dt*$('sp').value/1000;const hi=range()[1];if(prog>=hi){prog=hi;run=false;label();if(+$('yr').value<0)results()}}
+ const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+ if(cv.width!=Math.round(W*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const[lo,hi]=range(),span=Math.max(1,hi-lo),X=i=>16+(i-lo)*(W-32)/span,Y=v=>20+(210-v)*(H-60)/210,end=Math.min(hi,Math.floor(prog));
+ g.fillStyle=getComputedStyle(document.body).color;g.font='11px system-ui';g.textAlign='center';
+ g.strokeStyle='#8883';g.lineWidth=1;for(let v=0;v<=210;v+=30){g.beginPath();g.moveTo(16,Y(v));g.lineTo(W-16,Y(v));g.stroke();g.fillText(v,28,Y(v)-3)}
+ if(+$('yr').value<0){[2006,2011,2016,2021,2026].forEach(yr=>{const idx=yr==2006?0:(yr-2006)*12-START;if(idx<=end&&idx<=hi)g.fillText(yr,Math.max(16,Math.min(W-16,X(idx))),H-12)})}
+ else for(let i=lo;i<=hi;i++)g.fillText(ym(i).mo+1,X(i),H-12);
+ g.lineWidth=1.5;g.lineCap='round';
+ shown=[lo,hi];mix=Math.min(1,mix+dt/900);const k=mix*mix*(3-2*mix);
+ const V=i=>k<1&&old?a[Math.round(old[0]+(i-lo)/span*(old[1]-old[0]))]*(1-k)+a[i]*k:a[i];
+ // civil war zone (red)
+ {const s=Math.max(lo,78),e=Math.min(hi,153,prog);if(e>s){g.save();g.fillStyle='rgba(224,43,43,.13)';g.fillRect(X(s),14,X(e)-X(s),H-44);g.restore()}}
+ // prime Roblox zone: 12 Feb 2021 (173.4) to 24 Feb 2022 (185.8) (green)
+ {const s=Math.max(lo,173.4),e=Math.min(hi,185.8,prog);if(e>s){g.save();g.fillStyle='rgba(31,168,79,.16)';g.fillRect(X(s),14,X(e)-X(s),H-44);g.fillStyle='#1fa84f';g.font='bold 11px system-ui';g.fillText('ПРАЙМ',Math.max(24,Math.min(W-24,(X(s)+X(e))/2)),26);g.restore()}}
+ // exchange-style line: small ups and downs on top of the monthly values
+ const top=Math.min(hi,prog),per=span>12?2:14;
+ const at=x=>{const m=Math.floor(x),p=V(m),q=V(Math.min(hi,m+1));return p+(q-p)*(x-m)};
+ const tick=x=>{
+  const base=at(x)+(x>1?(Math.sin(x*11.3)+Math.sin(x*4.7))*Math.min(3,Math.max(0.5,at(x)*.08)):0);
+  const primeBoost=(x>=173.4&&x<=185.8)?Math.sin((x-173.4)/12.4*Math.PI)*18:0;
+  return Math.max(0,base+primeBoost);
+ };
+ let last=at(top)+(top>=173.4&&top<=185.8?Math.sin((top-173.4)/12.4*Math.PI)*18:0),px=lo,py=tick(lo);
+ g.lineWidth=1.8;g.lineJoin='round';
+ for(let k=1;px<top;k++){const x=Math.min(top,lo+k/per),y=x==top?last:tick(x);g.strokeStyle=col(y-py);g.beginPath();g.moveTo(X(px),Y(py));g.lineTo(X(x),Y(y));g.stroke();px=x;py=y}
+ const c=end?a[end]-a[end-1]:0;
+ // current price line, as on an exchange
+ g.strokeStyle=col(c);g.lineWidth=1;g.setLineDash([4,4]);g.beginPath();g.moveTo(16,Y(last));g.lineTo(W-16,Y(last));g.stroke();g.setLineDash([]);
+ g.fillStyle=col(c);g.fillRect(W-40,Y(last)-9,40,18);g.fillStyle='#fff';g.fillText(R(last),W-20,Y(last)+4);
+ const closeText=$('res').hidden?'Итоги':'Закрыть итоги';if($('all').textContent!==closeText)$('all').textContent=closeText;
+ const {y,mo}=ym(end),maxDay=new Date(Date.UTC(y,mo+1,0)).getUTCDate(),frac=prog-end;
+ const isLastLiveMonth=(y===liveEnd.y&&mo===liveEnd.mo&&end===N-1);
+ const day=isLastLiveMonth&&!run?liveEnd.day:(prog>=hi&&!(y===liveEnd.y&&mo===liveEnd.mo)?maxDay:Math.min(isLastLiveMonth?liveEnd.day:maxDay,1+Math.floor(frac*(isLastLiveMonth?liveEnd.day:maxDay))));
+ const date=new Date(Date.UTC(y,mo,day));
+ const isPrime=date>=Date.UTC(2021,1,12)&&date<=Date.UTC(2022,1,24);
+ const isWar=date>=Date.UTC(2013,2,8)&&date<=Date.UTC(2019,5,26);
+ const leader=(date>=Date.UTC(2019,5,26)&&date<=Date.UTC(2025,3,12)?'Андрей Лук':date<Date.UTC(2013,1,11)?'Эрик Кассел':'Дэвид Басзуки')+'*';
+ $('now').textContent=date.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})+': '+R(last)+(c>=0?' ▲':' ▼')+', Roblox, руководитель: '+leader+(isWar?', идёт гражданская война':'')+(isPrime?', прайм Роблокса':'');
+ $('now').style.color=isPrime?UP:col(c);
+ 
+ requestAnimationFrame(frame)}
+function set(e){const r=cv.getBoundingClientRect(),[lo,hi]=range(),span=Math.max(1,hi-lo),i=Math.max(lo,Math.min(hi,lo+Math.round((e.clientX-r.left-16)/(r.width-32)*span))),v=clamp(210-(e.clientY-r.top-20)/(r.height-60)*210),p=finger||{i,v};
+ for(let j=Math.min(i,p.i);j<=Math.max(i,p.i);j++)a[j]=i==p.i?v:clamp(p.v+(v-p.v)*(j-p.i)/(i-p.i));
+ finger={i,v}}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);run=false;if(+$('yr').value<0)prog=N-1;label();finger=null;set(e)};
+cv.onpointermove=e=>{if(cv.hasPointerCapture(e.pointerId))set(e)};
+cv.onpointerup=()=>{if(!$('res').hidden)results()};
+function range(){const y=+$('yr').value;if(y<0)return[0,N-1];return[Math.max(0,y*12-START),Math.min(N-1,y*12+11-START)]}
+syncYears();
+$('yr').onchange=()=>{old=shown;mix=0;shown=range();run=false;started=false;prog=shown[1];label()};
+$('all').onclick=()=>{if($('res').hidden){results();$('res').scrollIntoView({behavior:'smooth'})}else $('res').hidden=true};
+$('now2').onclick=()=>{syncLiveDays(false);$('yr').value=-1;run=false;started=false;prog=N-1;label()};
+$('reset').onclick=()=>{syncLiveDays(true);a=orig.slice();$('yr').value=-1;$('sp').value=2;run=false;started=false;finger=null;old=null;mix=1;shown=[0,N-1];prog=N-1;$('res').hidden=true;label()};
+const label=()=>$('pa').textContent=run?'Пауза':'Пуск';
+$('pa').onclick=()=>{const[lo,hi]=range();run=!run;if(run&&(!started||prog>=hi)){prog=lo;started=true;$('res').hidden=true}label()};
+setInterval(()=>syncLiveDays(false),5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLiveDays(false)});
+window.addEventListener('focus',()=>syncLiveDays(false));
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
